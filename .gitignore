@@ -23,11 +23,17 @@ data/quarentena/
 /*.html
 /*_files/
 /analises/*.html
+/analises/*.pdf
+/analises/*.typ
 /analises/*_files/
 **/*.quarto_ipynb
 /relatorios/*.typ
 /relatorios/*_files/
 /data/gold/
+/data/analise/
+
+# Gerado pelo src/painel.py
+painel/visoes.js
 
 # Python-generated files
 __pycache__/
