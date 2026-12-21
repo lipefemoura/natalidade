@@ -109,7 +109,7 @@ O total do município, repetido nas dez faixas, conta cada registro dez vezes, e
 
 **O que é de outra granularidade.** Duas colunas medem o município no ano, e não a faixa: o `total_municipio_ano` da trusted e a população. O total não vai para o gold, porque é a soma das faixas e somá-lo junto com elas contaria cada registro dez vezes; quando é preciso, ele sai da agregada. A população vai para uma fato própria, `fato_populacao`, com uma linha por município e ano, que divide `dim_municipio` e `dim_ano` com a fato de registros. A taxa se calcula juntando as duas fatos por município e ano, depois de somar cada uma na sua granularidade.
 
-**Fato agregada: `fato_registros_municipio_ano`.** Atende à pergunta escolhida, sobre crescimento e taxa de registros, que compara municípios e anos. A granularidade é uma linha por município e ano, a mesma da `fato_populacao`, o que deixa a taxa a uma junção de distância. Ficam os filtros de município (com o porte) e de ano (com a década). Perde-se a chave da faixa e a da origem do valor: a agregada guarda quantos registros tiveram idade ignorada e quantas células eram traço, mas não volta à distribuição por faixa.
+**Fato agregada: `fato_registros_municipio_ano`.** Atende à pergunta escolhida, sobre crescimento e taxa de registros, que compara municípios e anos. A granularidade é uma linha por município e ano, a mesma da `fato_populacao`, e por isso a taxa sai de uma junção com a `fato_populacao`. Ficam os filtros de município (com o porte) e de ano (com a década). Perde-se a chave da faixa e a da origem do valor: a agregada guarda quantos registros tiveram idade ignorada e quantas células eram traço, mas não volta à distribuição por faixa.
 
 ```{mermaid}
 erDiagram
