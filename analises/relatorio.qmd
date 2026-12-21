@@ -1,0 +1,257 @@
+---
+title: "As mães estão mais velhas: o atendimento a gestantes deve seguir a idade e os nascimentos de cada município"
+subtitle: "Relatório para a chefia do Departamento de Atenção à Saúde da Mulher da Secretaria de Estado da Saúde do Maranhão"
+date: "2026-12-21"
+lang: pt-BR
+format:
+  typst:
+    papersize: a4
+    fontsize: 9.5pt
+    margin:
+      x: 1.8cm
+      y: 1.6cm
+execute:
+  echo: false
+  warning: false
+---
+
+```{python}
+#| label: catalogo
+#| output: false
+# As métricas vêm do src/catalogo.py; os vereditos, do src/analise.py.
+%run src/catalogo.py
+```
+
+```{python}
+#| label: preparacao
+#| output: false
+import matplotlib.pyplot as plt
+import pandas as pd
+
+AZUL, CINZA, CINZA_CLARO = "#2563EB", "#94A3B8", "#E2E8F0"
+plt.rcParams.update({"figure.figsize": (6.4, 2.4), "figure.dpi": 200, "font.size": 8,
+                     "axes.spines.top": False, "axes.spines.right": False,
+                     "axes.edgecolor": CINZA, "xtick.color": "#475569", "ytick.color": "#475569"})
+
+
+def numero(valor, casas=0):
+    """Número no padrão brasileiro, com o sinal de menos tipográfico: 1.443,47 e −0,2."""
+    texto = f"{valor:,.{casas}f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    return texto.replace("-", "−")
+
+
+def pct(fracao, casas=1):
+    """Fração como porcentagem: 0,296 vira 29,6%."""
+    return numero(100 * fracao, casas) + "%"
+
+
+TRIENIO = "ano IN (2018, 2019, 2020)"
+GUARDADOS = "ano IN (2021, 2022, 2023, 2024)"
+
+serie = consulta(["registros", "registros_30_mais", "participacao_30_mais", "participacao_35_mais",
+                  "participacao_menos_20", "participacao_idade_ignorada"], ["ano"]).set_index("ano")
+ATUAL = int(serie.index.max())
+trienio = consulta(["registros", "registros_30_mais"], ["ano"], TRIENIO).mean()
+queda_total = 100 * (1 - serie.at[ATUAL, "registros"] / trienio["registros"])
+queda_30 = 100 * (1 - serie.at[ATUAL, "registros_30_mais"] / trienio["registros_30_mais"])
+trinta_e_cinco_antes = consulta("participacao_35_mais", recorte=TRIENIO)
+trinta_e_cinco_depois = consulta("participacao_35_mais", recorte=GUARDADOS)
+
+porte_antes = consulta("participacao_30_mais", ["porte_2003"], TRIENIO).set_index("porte_2003")["participacao_30_mais"]
+porte_depois = consulta("participacao_30_mais", ["porte_2003"], GUARDADOS).set_index("porte_2003")["participacao_30_mais"]
+PORTES = ["até 20 mil", "20 a 50 mil", "50 a 100 mil", "mais de 100 mil"]
+subida_porte = 100 * (porte_depois.reindex(PORTES) - porte_antes.reindex(PORTES))
+
+r = pd.read_csv("data/analise/resultados.csv").set_index("id")
+p2, p2m = r.loc["p2_estado"], r.loc["p2_municipios"]
+t21, t24 = r.loc["p1_taxa_2021"], r.loc["p1_taxa_2024"]
+g21, g24 = r.loc["p1_registros_2021"], r.loc["p1_registros_2024"]
+quarentena = pd.read_csv("data/analise/quarentena.csv").set_index("parte")
+
+
+def faixa(linha, casas=1):
+    return f"{numero(linha.inferior, casas)} a {numero(linha.superior, casas)}"
+
+
+def p(linha):
+    return "menor que 0,001" if linha.p_valor == 0 else numero(linha.p_valor, 2)
+
+
+# Conferência dos títulos: cada título diz um achado, e o achado tem de ser verdade nos dados.
+assert round(queda_total) == 17 and round(queda_30) == 6, "as quedas desde 2018-2020 mudaram"
+assert p2.veredito == "confirmada" and round(p2.diferenca, 1) == 2.7, "a subida da P2 mudou"
+assert p2m.veredito == "confirmada" and round(p2m.diferenca) == 89, "a P2 por município mudou"
+assert (porte_depois.reindex(PORTES) > porte_antes.reindex(PORTES)).all(), "algum porte não subiu"
+assert t21.veredito == t24.veredito == "os dados não decidem", "o veredito da P1 mudou"
+assert serie["registros"].idxmin() == ATUAL, "o último ano deixou de ter o menor número de registros"
+```
+
+**Introdução à Ciência de Dados** · Sistemas de Informação · IFMA \
+*Atividade prática da Etapa 3: da gold ao cliente* \
+Equipe: Gustavo dos Santos Bandeira Rocha (20231SI0006), Deusiane Pimenta Rocha (20231SI0032) e Felipe Moura de Oliveira (20231SI0027) \
+Repositório: <https://github.com/lipefemoura/natalidade>
+
+## Resumo
+
+O Maranhão registra cada vez menos nascimentos, mas as mães estão ficando mais velhas, em municípios de todos os tamanhos. Em `{python} ATUAL` foram `{python} numero(serie.at[ATUAL, "registros"])` nascimentos registrados, o menor número desde 2003. Entre eles, `{python} pct(serie.at[ATUAL, "participacao_30_mais"])` eram de mães com 30 anos ou mais, o dobro de 2003. Testamos essa subida em 2021 a 2024, anos que separamos antes da análise. Ela se repetiu no estado e em `{python} numero(p2m.diferenca)`% dos municípios. Já o crescimento da população não mostrou, com segurança, onde a taxa de nascimentos cai menos.
+
+**A ideia principal: para distribuir o atendimento a gestantes entre os municípios, a Secretaria deve partir do número de nascimentos e da idade das mães de cada município, e não do crescimento da população.**
+
+Os dados são do IBGE: os nascidos vivos registrados em cartório (tabela 2609) e a população estimada de cada município (tabela 6579), de 2003 a 2024. Um registro não é o mesmo que um nascimento do ano: a criança pode ser registrada com atraso. Neste relatório, "ponto percentual" (p.p.) é a diferença entre duas porcentagens: de 27% para 29% são 2 p.p.
+
+## Os nascimentos caíram 17% desde 2018–2020, mas os de mães com 30 anos ou mais caíram só 6%
+
+A média de 2018 a 2020 foi de `{python} numero(trienio["registros"])` registros por ano. Em `{python} ATUAL` foram `{python} numero(serie.at[ATUAL, "registros"])`, `{python} numero(queda_total)`% a menos. Os registros de mães com 30 anos ou mais passaram de `{python} numero(trienio["registros_30_mais"])` para `{python} numero(serie.at[ATUAL, "registros_30_mais"])`, uma queda de só `{python} numero(queda_30)`%. Há menos gestantes no total, mas quase o mesmo número de gestantes com 30 anos ou mais.
+
+```{python}
+#| label: fig-registros
+#| fig-cap: "Nascimentos registrados por ano, em milhares: o total (cinza) e os de mães com 30 anos ou mais (azul)."
+d = serie.loc[2011:]
+fig, ax = plt.subplots()
+ax.plot(d.index, d["registros"] / 1000, color=CINZA, lw=2)
+ax.plot(d.index, d["registros_30_mais"] / 1000, color=AZUL, lw=2)
+ax.text(ATUAL + 0.3, d.at[ATUAL, "registros"] / 1000, "total", color=CINZA, va="center")
+ax.text(ATUAL + 0.3, d.at[ATUAL, "registros_30_mais"] / 1000, "mães com 30 anos ou mais", color=AZUL, va="center")
+ax.set(ylim=(0, None), xlim=(2011, ATUAL + 5), xticks=range(2011, ATUAL + 1, 2), ylabel="milhares")
+plt.show()
+```
+
+## A parcela de mães com 30 anos ou mais subiu 2,7 pontos nos anos guardados, acima dos 2 pontos que mudam o planejamento
+
+A participação das mães com 30 anos ou mais é calculada sobre os registros com idade da mãe conhecida. Ela subiu quase todo ano desde 2003 (@fig-idade). Para não tirar conclusão dos mesmos dados que mostraram a subida, separamos 2021 a 2024 antes de olhar e escrevemos a previsão: nesses anos, a participação ficaria acima da de 2018 a 2020.
+
+Antes do cálculo, fixamos a menor subida que importaria: 2 pontos. Com mais de 100 mil registros por ano, 2 pontos são cerca de 2 mil gestantes a mais por ano nessa idade, o bastante para rever o acompanhamento planejado. A participação passou de `{python} numero(p2.valor_b, 1)`% em 2018–2020 para `{python} numero(p2.valor_a, 1)`% em 2021–2024, uma subida de `{python} numero(p2.diferenca, 1)` pontos. Sorteando os municípios mil vezes, a subida fica na faixa de `{python} faixa(p2)` pontos. Até o valor mais baixo passa dos 2 pontos, e a previsão está **confirmada**.
+
+A subida é maior entre as mães de 35 anos ou mais, de `{python} pct(trinta_e_cinco_antes)` para `{python} pct(trinta_e_cinco_depois)` dos registros. O Ministério da Saúde inclui a idade acima de 35 anos entre os fatores de risco da gestação, que pedem mais atenção no pré-natal (Brasil, *Gestação de alto risco: manual técnico*, 2012).
+
+```{python}
+#| label: fig-idade
+#| fig-cap: "Participação nos registros com idade da mãe conhecida. A faixa cinza marca os anos guardados para o teste."
+fig, ax = plt.subplots()
+ax.axvspan(2020.5, ATUAL + 0.5, color=CINZA_CLARO, lw=0)
+ax.text(2022.5, 2, "anos guardados", ha="center", color="#475569")
+ax.plot(serie.index, 100 * serie["participacao_menos_20"], color=CINZA, lw=2)
+ax.plot(serie.index, 100 * serie["participacao_30_mais"], color=AZUL, lw=2)
+ax.text(ATUAL + 0.8, 100 * serie.at[ATUAL, "participacao_30_mais"], "30 anos ou mais", color=AZUL, va="center")
+ax.text(ATUAL + 0.8, 100 * serie.at[ATUAL, "participacao_menos_20"], "menos de 20 anos", color=CINZA, va="center")
+ax.set(ylim=(0, 35), xlim=(2003, ATUAL + 6), xticks=range(2003, ATUAL + 1, 3), ylabel="% dos registros")
+plt.show()
+```
+
+## A subida apareceu em `{python} numero(p2m.diferenca)`% dos municípios e em todos os portes
+
+A previsão também dizia que a participação subiria em mais da metade dos municípios, porque uma subida em poucos lugares seria assunto desses lugares, e não do estado. Ela subiu em `{python} numero(p2m.diferenca)`% dos `{python} int(p2m.municipios)` municípios, com intervalo de `{python} faixa(p2m)`%, e a previsão está **confirmada**. A subida aparece nos municípios pequenos e nos grandes (@fig-porte). Os grandes têm mais mães com 30 anos ou mais, mas a subida, de `{python} numero(subida_porte.min(), 1)` a `{python} numero(subida_porte.max(), 1)` pontos, é parecida em todos.
+
+```{python}
+#| label: fig-porte
+#| fig-cap: "Mães com 30 anos ou mais, em % dos registros com idade conhecida, por porte do município em 2003: 2018–2020 (cinza) e 2021–2024 (azul)."
+fig, ax = plt.subplots(figsize=(6.4, 1.9))
+for i, porte in enumerate(PORTES):
+    antes, depois = 100 * porte_antes[porte], 100 * porte_depois[porte]
+    ax.plot([antes, depois], [i, i], color=CINZA_CLARO, lw=3, zorder=1)
+    ax.scatter(antes, i, color=CINZA, s=30, zorder=2)
+    ax.scatter(depois, i, color=AZUL, s=30, zorder=2)
+    ax.text(depois + 0.5, i, f"{numero(antes, 1)}% → {numero(depois, 1)}%", va="center", color="#334155")
+ax.set(yticks=range(len(PORTES)), yticklabels=[f"{p} habitantes" for p in PORTES], xlim=(15, 45),
+       xlabel="% dos registros")
+ax.invert_yaxis()
+plt.show()
+```
+
+## O crescimento da população não mostrou, com segurança, onde a taxa de nascimentos cai menos
+
+Uma forma de distribuir o atendimento seria mandar mais equipes para os municípios que mais crescem, supondo que neles os nascimentos caem menos. Para testar essa ideia, dividimos os municípios em três grupos pelo crescimento da população de 2011–2013 a 2018–2020, com 69 municípios cada, e comparamos a queda da taxa (registros por mil habitantes) no grupo que mais cresceu e no que menos cresceu. A previsão era que as duas quedas ficariam a menos de 3 pontos uma da outra. Escolhemos 3 pontos antes do cálculo: num município de 500 registros por ano, são 15 registros, pouco mais de um por mês, o que não muda quantas equipes ele precisa.
+
+Testamos 2021 e 2024 em separado, porque o IBGE refez a estimativa de população de 2024 depois do Censo de 2022. De 2018–2020 para 2021, a taxa caiu `{python} numero(t21.valor_a, 1)`% nos municípios que mais cresceram e `{python} numero(t21.valor_b, 1)`% nos que menos cresceram. Para 2024, `{python} numero(t24.valor_a, 1)`% e `{python} numero(t24.valor_b, 1)`%. Nos dois anos, quem mais cresceu perdeu cerca de 5 pontos a menos. Mas o intervalo da diferença vai de cerca de 11 pontos a menos até 1 ou 2 pontos a mais, e inclui o zero, a queda igual nos dois grupos (@fig-p1). Ele atravessa o limite de 3 pontos, e **os dados não decidem**, em 2021 e em 2024. A revisão de 2024 não mudou a conclusão.
+
+A outra metade da previsão, de que o número de registros cairia menos nos municípios que mais cresceram, também ficou sem decisão: a diferença foi de `{python} numero(g21.diferenca, 1)` pontos em 2021 (intervalo de `{python} faixa(g21)`) e de `{python} numero(g24.diferenca, 1)` em 2024 (intervalo de `{python} faixa(g24)`). Os dois intervalos atravessam o mínimo de 3 pontos.
+
+```{python}
+#| label: fig-p1
+#| fig-cap: "Diferença entre a queda da taxa no grupo que mais cresceu e no que menos cresceu, em pontos percentuais, com o intervalo de 95%. A faixa cinza vai de −3 a +3, onde a diferença não mudaria a distribuição do atendimento."
+fig, ax = plt.subplots(figsize=(6.4, 1.5))
+ax.axvspan(-3, 3, color=CINZA_CLARO, lw=0)
+ax.axvline(0, color=CINZA, lw=0.8)
+for i, (ano, linha) in enumerate([("2021", t21), ("2024", t24)]):
+    ax.plot([linha.inferior, linha.superior], [i, i], color=AZUL, lw=2)
+    ax.scatter(linha.diferenca, i, color=AZUL, s=30, zorder=3)
+    ax.text(linha.superior + 0.4, i, f"{numero(linha.diferenca, 1)} ({faixa(linha)})", va="center", color="#334155")
+ax.set(yticks=[0, 1], yticklabels=["2021", "2024"], xlim=(-13, 9), ylim=(-0.6, 1.6),
+       xlabel="queda no grupo que mais cresceu menos a queda no que menos cresceu (p.p.)")
+ax.invert_yaxis()
+plt.show()
+```
+
+## O que este relatório não prova
+
+- **Não prova a causa.** Os dados mostram que as mães estão mais velhas, e não por quê. Mais estudo das mulheres, o trabalho fora de casa e a migração são explicações possíveis que estes dados não testam.
+- **Não mede o atendimento.** Não sabemos quantas consultas existem nem se elas bastam. Os dados dizem onde e como o perfil das gestantes mudou, e não quanto falta.
+- **Registro não é nascimento.** O registro conta a criança no ano do cartório. O atraso hoje é pequeno, mas uma parte das crianças nascidas em 2024 só será registrada depois.
+- **A idade ignorada subiu em 2024**, de `{python} pct(serie.at[ATUAL - 1, "participacao_idade_ignorada"])` para `{python} pct(serie.at[ATUAL, "participacao_idade_ignorada"])` dos registros. Ela é pequena demais para mudar a conclusão, mas vale acompanhar.
+- **A P1 ficou sem resposta.** "Os dados não decidem" não quer dizer que o crescimento não importa. Quer dizer que, com estes municípios, a diferença pode ser pequena ou chegar a 11 pontos.
+- **Os anos guardados não estavam intactos.** 2021 a 2024 já tinham sido vistos no diagnóstico do dado, e a regra que separa municípios e anos atípicos usa a série inteira. O teste vale menos do que valeria com anos nunca abertos.
+
+## O que pedimos
+
+**Distribuam o atendimento a gestantes pelo número de nascimentos e pela participação das mães com 30 e com 35 anos ou mais de cada município, e não pelo crescimento da população.** O painel do projeto mostra esses números por município e é atualizado com a mesma sequência de scripts quando o IBGE publicar 2025. Com 2025 e as estimativas refeitas a partir do Censo de 2022, o teste do crescimento pode ser repetido com a mesma régua de 3 pontos.
+
+## Anexo
+
+```{python}
+#| label: tbl-testes
+#| tbl-cap: "As seis verificações nos anos guardados. Diferenças em pontos percentuais (na linha dos municípios, em % dos municípios); intervalo de 95% por bootstrap dos municípios, com mil sorteios e semente fixa; p-valor por permutação."
+nomes = {
+    "p1_taxa_2021": "P1, queda da taxa, 2021", "p1_taxa_2024": "P1, queda da taxa, 2024",
+    "p1_registros_2021": "P1, queda dos registros, 2021", "p1_registros_2024": "P1, queda dos registros, 2024",
+    "p2_estado": "P2, participação no estado, 2021–2024", "p2_municipios": "P2, municípios em que subiu, 2021–2024",
+}
+tabela = pd.DataFrame({
+    "Verificação": [nomes[i] for i in r.index],
+    "Regra": r["regra"].str.replace("-", "−"),
+    "Diferença": [numero(v, 1) for v in r["diferenca"]],
+    "Intervalo de 95%": [faixa(linha) for linha in r.itertuples()],
+    "p-valor": [p(linha) for linha in r.itertuples()],
+    "Veredito": r["veredito"],
+})
+tabela.style.hide(axis="index")
+```
+
+```{python}
+#| label: tbl-porte
+#| tbl-cap: "Mães com 30 anos ou mais, em % dos registros com idade conhecida, por porte do município em 2003 e ano."
+longo = consulta("participacao_30_mais", ["porte_2003", "ano"], "ano >= 2018")
+largo = longo.pivot_table(index="porte_2003", columns="ano", values="participacao_30_mais").reindex(PORTES)
+largo = (100 * largo).map(lambda v: numero(v, 1)).reset_index().rename(columns={"porte_2003": "Porte"})
+largo.columns = [str(c) for c in largo.columns]
+largo.style.hide(axis="index")
+```
+
+```{python}
+#| label: tbl-serie
+#| tbl-cap: "O estado ano a ano. Participações sobre os registros com idade conhecida; a da idade ignorada, sobre todos os registros."
+s = serie.loc[2011:].reset_index()
+pd.DataFrame({
+    "Ano": s["ano"].astype(str), "Registros": s["registros"].map(numero),
+    "Mães 30+": s["registros_30_mais"].map(numero), "% 30+": s["participacao_30_mais"].map(pct),
+    "% 35+": s["participacao_35_mais"].map(pct), "% menos de 20": s["participacao_menos_20"].map(pct),
+    "% idade ignorada": s["participacao_idade_ignorada"].map(pct),
+}).style.hide(axis="index")
+```
+
+## Para o professor
+
+**O que mudou desde a Etapa 2.**
+
+- *Linguagem:* trocamos as expressões apontadas no retorno. Nos textos da exploração e do desenho do modelo, "pontas" virou "o triênio inicial (2003 a 2005) e o final (2018 a 2020)". "A taxa fica a uma junção de distância" virou "a taxa sai de uma junção com a `fato_populacao`".
+- *2021 e 2024 em separado:* a P1 foi testada nos dois anos, e o veredito é o mesmo (os dados não decidem). A revisão de 2024 não pesou na conclusão.
+- *O mínimo da P1:* os 3 pontos agora têm motivo, escrito no `src/analise.py` antes do cálculo, junto com os mínimos das outras três comparações. O veredito segue a regra do intervalo: confirmada se ele fica inteiro entre −3 e +3, não confirmada se fica inteiro além, e os dados não decidem se atravessa o limite.
+- *A quarentena com a mediana só até 2020:* dos `{python} numero(quarentena["pares"].sum())` pares de município e ano, `{python} numero(quarentena["entram_na_quarentena"].sum() + quarentena["saem_da_quarentena"].sum())` mudariam de lado. `{python} numero(quarentena["entram_na_quarentena"].sum())` entrariam na quarentena (`{python} numero(quarentena.at["guardada (2021-2024)", "entram_na_quarentena"])` deles nos anos guardados) e `{python} numero(quarentena["saem_da_quarentena"].sum())` sairiam, todos dos anos explorados. Mantivemos a regra, porque a troca mexe em menos de 0,5% dos pares, e a contagem sai do `src/analise.py`.
+- *O que é novo:* o `src/analise.py` (as previsões testadas nos anos guardados, com semente fixa), o `src/catalogo.py` (4 fatos, 9 métricas e 5 variações contra o ano anterior, cada uma conferida contra a gold), o `src/painel.py` com o `painel/painel.html` e este relatório.
+
+**Onde a equipe travou.**
+
+- Entender o que é a menor diferença que mudaria a decisão e escolher o número sem olhar o resultado. Precisamos traduzir os pontos percentuais em gestantes por ano, num município e no estado, para chegar aos 3 e aos 2 pontos.
+- A taxa por habitante não tem comparação com o ano anterior em 2024, porque não há estimativa de população em 2022 e 2023. Por isso a taxa ficou fora dos cartões do painel, que comparam com o ano anterior, e aparece numa aba própria, só nos anos com estimativa.
+- O modelo do painel era mensal. Como o dado é anual, as variações compararam cada ano com o anterior.
+
+**Uso de IA.** Usamos o Claude (Anthropic), no Claude Code, dentro do VS Code, como assistente: para explicar o enunciado e as notas de aula, gerar e revisar o código do `analise.py`, do `catalogo.py`, do `painel.py` e deste relatório, executar consultas e sugerir a redação dos textos. Ficou com a equipe: escolher o leitor e a ideia principal, decidir os mínimos de 3 e 2 pontos antes do cálculo, rodar a sequência do clone ao relatório, conferir os números no painel e no catálogo e revisar os textos antes de aceitá-los.
