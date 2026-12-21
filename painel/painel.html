@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nascimentos no Maranhão</title>
+<!-- Painel em abas com os números calculados pelo src/painel.py a partir do catálogo.
+     A página não calcula métrica nenhuma: só desenha os números que recebe. -->
+<script src="lib/d3.min.js"></script>
+<script src="lib/plot.umd.min.js"></script>
+<script src="visoes.js"></script>
+<style>
+  /* Cada cor tem um sentido só, em todas as abas: azul é o que o título manda olhar; cinza é o
+     contexto. Navegação e estrutura ficam sem cor. */
+  :root {
+    --fundo: #F8FAFC; --superficie: #FFFFFF; --borda: #E2E8F0;
+    --contexto: #94A3B8; --texto-sec: #64748B; --texto: #334155; --titulo: #0F172A;
+    --primaria: #2563EB;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--fundo); color: var(--texto); font: 15px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 32px 32px 48px; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px;
+    border-bottom: 1px solid var(--borda); margin-bottom: 20px; }
+  header > div { padding-bottom: 12px; }
+  h1 { font-size: 20px; font-weight: 700; color: var(--titulo); }
+  .sub { color: var(--texto-sec); font-size: 14px; }
+  nav { display: flex; gap: 2px; flex-wrap: wrap; }
+  nav a { padding: 10px 12px; color: var(--texto-sec); text-decoration: none; font-weight: 500;
+    border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  nav a[aria-current="page"] { color: var(--titulo); border-bottom-color: var(--titulo); }
+  .aba[hidden] { display: none; }
+  .aba { display: flex; flex-direction: column; gap: 16px; }
+  .cartoes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+  .cartao, .card { background: var(--superficie); border-radius: 12px; }
+  .cartao { padding: 16px 18px; }
+  .cartao .rotulo { font-size: 13px; color: var(--texto-sec); min-height: 36px; }
+  .cartao .valor { font-size: 28px; font-weight: 700; color: var(--titulo); margin: 4px 0 6px; }
+  .cartao .delta { font-size: 13px; color: var(--texto-sec); }
+  .cartao .delta b { color: var(--texto); font-weight: 600; }
+  .grade { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
+  .card { padding: 20px 22px 14px; min-width: 0; }
+  .card h2 { font-size: 16px; font-weight: 600; color: var(--titulo); }
+  .card p { font-size: 13px; color: var(--texto-sec); margin: 2px 0 10px; }
+  .nota { font-size: 13px; color: var(--texto-sec); margin-top: 8px; }
+  figure { margin: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid var(--borda); text-align: right; }
+  th { font-size: 12px; font-weight: 500; color: var(--texto-sec); position: sticky; top: 0; background: var(--superficie); }
+  th:first-child, td:first-child { text-align: left; }
+  td.foco { color: var(--primaria); font-weight: 600; }
+  th button { all: unset; cursor: pointer; }
+  th button:hover, th button[aria-sort="ascending"], th button[aria-sort="descending"] { color: var(--titulo); }
+  th button:focus-visible { outline: 2px solid var(--primaria); outline-offset: 2px; }
+  tr:last-child td { border-bottom: none; }
+  .rolagem { max-height: 560px; overflow-y: auto; }
+  input[type=search] { width: 100%; max-width: 360px; padding: 8px 10px; border: 1px solid var(--borda);
+    border-radius: 8px; font: inherit; margin-bottom: 10px; }
+  footer { margin-top: 20px; font-size: 12px; color: var(--texto-sec); }
+  @media (max-width: 960px) {
+    .cartoes { grid-template-columns: repeat(2, 1fr); }
+    .grade { grid-template-columns: 1fr; }
+    header { flex-direction: column; align-items: flex-start; gap: 4px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Nascimentos registrados no Maranhão · <span id="ano"></span></h1>
+      <span class="sub" id="contexto"></span>
+    </div>
+    <nav aria-label="Abas">
+      <a href="#geral">Visão geral</a>
+      <a href="#idade">Idade das mães</a>
+      <a href="#taxa">População e taxa</a>
+      <a href="#municipios">Municípios</a>
+      <a href="#anos">Ano a ano</a>
+    </nav>
+  </header>
+
+  <section class="aba" id="aba-geral">
+    <div class="cartoes" id="cartoes"></div>
+    <div class="card">
+      <h2 id="t-registros"></h2>
+      <p>Nascidos vivos registrados por ano, em milhares</p>
+      <figure id="g-registros"></figure>
+      <p class="nota">Até meados dos anos 2000, os números incluem muitas crianças nascidas em anos anteriores e registradas com atraso.</p>
+    </div>
+  </section>
+
+  <section class="aba" id="aba-idade" hidden>
+    <div class="grade">
+      <div class="card">
+        <h2 id="t-idade"></h2>
+        <p>Parcela dos nascimentos por idade da mãe, entre os registros com a idade informada</p>
+        <figure id="g-idade"></figure>
+      </div>
+      <div class="card">
+        <h2 id="t-porte"></h2>
+        <p>Parcela de mães com 30 anos ou mais, por porte do município (população de 2003)</p>
+        <table id="tab-porte"></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="aba" id="aba-taxa" hidden>
+    <div class="grade">
+      <div class="card">
+        <h2 id="t-taxa"></h2>
+        <p>Nascimentos por mil habitantes. Os municípios foram divididos em três grupos do mesmo tamanho, conforme o crescimento da população entre 2011–2013 e 2018–2020. Em azul, os que mais cresceram. O IBGE não publicou estimativa de população em 2007, 2010, 2022 e 2023.</p>
+        <figure id="g-taxa"></figure>
+      </div>
+      <div class="card">
+        <h2 id="t-taxa-tabela"></h2>
+        <p>Nascimentos por mil habitantes</p>
+        <table id="tab-taxa"></table>
+        <p class="nota" id="n-taxa"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="aba" id="aba-municipios" hidden>
+    <div class="card">
+      <h2 id="t-municipios"></h2>
+      <p id="s-municipios"></p>
+      <input type="search" id="busca" placeholder="Buscar município" aria-label="Buscar município">
+      <div class="rolagem"><table id="tab-municipios"></table></div>
+    </div>
+  </section>
+
+  <section class="aba" id="aba-anos" hidden>
+    <div class="card">
+      <h2 id="t-anos"></h2>
+      <p>Maranhão, ano a ano. As parcelas por idade contam só os registros com a idade da mãe informada; a coluna “Idade ignorada” é a parcela de todos os registros.</p>
+      <div class="rolagem"><table id="tab-anos"></table></div>
+    </div>
+  </section>
+
+  <footer>Fonte: IBGE, Estatísticas do Registro Civil (tabela 2609) e estimativas de população (tabela 6579).</footer>
+</main>
+
+<script>
+const V = window.VISOES;
+if (!V) {
+  document.querySelector("main").innerHTML =
+    "<p>Faltam os dados: rode <code>uv run python src/painel.py</code> na pasta do projeto e recarregue esta página.</p>";
+  throw new Error("painel/visoes.js não encontrado");
+}
+const C = getComputedStyle(document.documentElement);
+const cor = n => C.getPropertyValue(n).trim();
+const br = (v, casas = 0) => v == null ? "–" : v.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+const pct = (v, casas = 1) => v == null ? "–" : `${br(100 * v, casas)}%`;
+const el = id => document.getElementById(id);
+const largura = id => el(id).clientWidth;
+const base = { style: { fontFamily: "system-ui, sans-serif", fontSize: "12px", color: cor("--texto-sec") } };
+const TERCOS = ["menos cresceu", "meio", "mais cresceu"];
+
+el("ano").textContent = V.ano;
+el("contexto").textContent = `variações em relação a ${V.anterior} · fonte: IBGE`;
+
+// Cada aba desenha quando aparece: gráfico em aba escondida teria largura zero
+const DESENHO = {
+  geral() {
+    const M = V.cartoes;
+    // A variação chega pronta do painel.py, em % ou em p.p.; aqui só se escolhe a seta
+    const vari = k => { const d = M[k].variacao, u = M[k].unidade === "%" ? "%" : " p.p.";
+      return `<b>${d >= 0 ? "▲" : "▼"} ${br(Math.abs(d), 1)}${u}</b>`; };
+    const cartoes = [
+      ["Nascimentos registrados", br(M.registros.atual), vari("registros")],
+      ["Registros de mães com 30 anos ou mais", br(M.registros_30_mais.atual), vari("registros_30_mais")],
+      ["Mães com 30 anos ou mais", pct(M.participacao_30_mais.atual), vari("participacao_30_mais")],
+      ["Mães com menos de 20 anos", pct(M.participacao_menos_20.atual), vari("participacao_menos_20")],
+      ["Registros sem a idade da mãe", pct(M.participacao_idade_ignorada.atual), vari("participacao_idade_ignorada")],
+    ];
+    el("cartoes").innerHTML = cartoes.map(([r, v, d]) =>
+      `<div class="cartao"><div class="rotulo">${r}</div><div class="valor">${v}</div><div class="delta">${d} contra ${V.anterior}</div></div>`).join("");
+
+    const serie = V.serie.map(d => ({ ano: d.ano, mil: d.registros / 1000 }));
+    el("t-registros").textContent = V.titulos.registros;
+    el("g-registros").replaceChildren(Plot.plot({
+      ...base, width: largura("g-registros"), height: 280, marginLeft: 40, marginRight: 30,
+      x: { label: null, tickFormat: d => String(d), ticks: 11 },
+      y: { label: null, zero: true, grid: false },
+      marks: [
+        Plot.lineY(serie, { x: "ano", y: "mil", stroke: cor("--contexto"), strokeWidth: 2 }),
+        Plot.dot(serie.filter(d => d.ano === V.ano), { x: "ano", y: "mil", fill: cor("--primaria"), r: 5 }),
+        Plot.text(serie.filter(d => d.ano === V.ano), { x: "ano", y: "mil", text: d => `${br(d.mil, 1)} mil`,
+          dy: -12, fill: cor("--primaria"), fontWeight: 600 }),
+        Plot.tip(serie, Plot.pointerX({ x: "ano", y: "mil", title: d => `${d.ano}: ${br(d.mil * 1000)} registros` })),
+      ],
+    }));
+  },
+
+  idade() {
+    // A linha das mães com 30+ é o destaque; a das menores de 20 é contexto, em cinza
+    const linhas = V.serie.flatMap(d => [
+      { ano: d.ano, grupo: "30 ou mais", v: 100 * d.participacao_30_mais },
+      { ano: d.ano, grupo: "menos de 20", v: 100 * d.participacao_menos_20 },
+    ]);
+    const corGrupo = g => g === "30 ou mais" ? cor("--primaria") : cor("--contexto");
+    el("t-idade").textContent = V.titulos.idade;
+    el("g-idade").replaceChildren(Plot.plot({
+      ...base, width: largura("g-idade"), height: 300, marginLeft: 40, marginRight: 140,
+      x: { label: null, tickFormat: d => String(d), ticks: 8 },
+      y: { label: null, domain: [0, 35], tickFormat: v => `${v}%` },
+      marks: [
+        Plot.lineY(linhas, { x: "ano", y: "v", z: "grupo", stroke: d => corGrupo(d.grupo), strokeWidth: 2 }),
+        Plot.text(linhas.filter(d => d.ano === V.ano), { x: "ano", y: "v", text: d => `${d.grupo}: ${br(d.v, 1)}%`,
+          dx: 6, textAnchor: "start", fill: d => corGrupo(d.grupo), fontWeight: 600 }),
+        Plot.tip(linhas, Plot.pointer({ x: "ano", y: "v", title: d => `${d.ano}, mães com ${d.grupo} anos: ${br(d.v, 1)}%` })),
+      ],
+    }));
+    el("t-porte").textContent = V.titulos.porte;
+    el("tab-porte").innerHTML = `<thead><tr><th>Porte</th><th>2018–2020</th><th>${V.ano}</th><th>Variação</th></tr></thead><tbody>` +
+      V.porte.map(d => `<tr><td>${d.porte_2003}</td><td>${pct(d.trienio_final)}</td><td class="foco">${pct(d.atual)}</td>` +
+        `<td>${br(100 * (d.atual - d.trienio_final), 1)} p.p.</td></tr>`).join("") + "</tbody>";
+  },
+
+  taxa() {
+    // Um ponto por ano com estimativa; os anos sem estimativa entram como lacuna, para a linha
+    // não ligar 2021 a 2024 como se fossem anos seguidos
+    const anos = d3.range(d3.min(V.anos_populacao), V.ano + 1);
+    const tem = new Set(V.anos_populacao);
+    const pontos = TERCOS.flatMap(t => anos.map(a => {
+      const d = V.taxa.find(x => x.ano === a && x.terco_crescimento === t);
+      return { ano: a, terco: t, v: tem.has(a) && d ? d.taxa_por_mil : NaN };
+    }));
+    const nomeTerco = t => ({ "menos cresceu": "os que menos cresceram", "meio": "intermediários", "mais cresceu": "os que mais cresceram" })[t] ?? t;
+    const corTerco = t => t === "mais cresceu" ? cor("--primaria") : cor("--contexto");
+    el("t-taxa").textContent = V.titulos.taxa;
+    el("g-taxa").replaceChildren(Plot.plot({
+      ...base, width: largura("g-taxa"), height: 300, marginLeft: 36, marginRight: 20,
+      x: { label: null, tickFormat: d => String(d), ticks: 8 },
+      y: { label: null, zero: true },
+      marks: [
+        Plot.lineY(pontos, { x: "ano", y: "v", z: "terco", stroke: d => corTerco(d.terco), strokeWidth: 2 }),
+        Plot.dot(pontos, { x: "ano", y: "v", fill: d => corTerco(d.terco), r: 2.5 }),
+        Plot.tip(pontos.filter(d => !isNaN(d.v)), Plot.pointer({ x: "ano", y: "v",
+          title: d => `${d.ano}, ${nomeTerco(d.terco)}: ${br(d.v, 1)} por mil` })),
+      ],
+    }));
+    el("t-taxa-tabela").textContent = V.titulos.taxa_tabela;
+    el("tab-taxa").innerHTML = `<thead><tr><th>Grupo</th><th>2018–2020</th><th>2021</th><th>${V.ano}</th><th>Queda desde 2018–2020</th></tr></thead><tbody>` +
+      V.taxa_resumo.map(d => `<tr><td>${nomeTerco(d.terco)}</td><td>${br(d.trienio_final, 1)}</td><td>${br(d.ano_2021, 1)}</td>` +
+        `<td>${br(d.atual, 1)}</td><td class="${d.terco === "mais cresceu" ? "foco" : ""}">${br(d.queda, 1)}%</td></tr>`).join("") + "</tbody>";
+    el("n-taxa").textContent = V.nota_taxa || "";
+  },
+
+  municipios() {
+    el("t-municipios").textContent = V.titulos.municipios;
+    el("s-municipios").textContent = "Clique no nome de uma coluna para ordenar. A variação dos nascimentos compara " +
+      `com ${V.anterior}; a das mães com 30 anos ou mais, com a média de 2018–2020. Em município pequeno, a ` +
+      "porcentagem oscila muito de um ano para o outro: olhe também o número de mães. " + V.titulos.municipios_queda +
+      ` Fica sem variação o município cujo dado de ${V.anterior} foi separado por destoar muito da própria série.`;
+    const sinal = (v, casas, u) => v == null ? "–" : `${v > 0 ? "+" : ""}${br(v, casas)}${u}`;
+    // Cada coluna: o campo, o rótulo e como o valor aparece. Ordenar só reordena as linhas
+    const colunas = [
+      { campo: "municipio", rotulo: "Município", fmt: d => d.municipio },
+      { campo: "porte_2003", rotulo: "Porte em 2003", fmt: d => d.porte_2003 },
+      { campo: "registros", rotulo: `Nascimentos em ${V.ano}`, fmt: d => br(d.registros) },
+      { campo: "registros_yoy", rotulo: `Variação contra ${V.anterior}`, fmt: d => sinal(d.registros_yoy, 1, "%") },
+      { campo: "participacao_30_mais", rotulo: "Mães 30+", fmt: d => pct(d.participacao_30_mais) },
+      { campo: "subida_30_mais", rotulo: "Mudança desde 2018–2020", fmt: d => sinal(d.subida_30_mais, 1, " p.p.") },
+      { campo: "participacao_35_mais", rotulo: "Mães 35+", fmt: d => pct(d.participacao_35_mais) },
+      { campo: "registros_35_mais", rotulo: "Mães 35+ (número)", fmt: d => br(d.registros_35_mais), foco: true },
+    ];
+    const ordem = { campo: "registros_35_mais", sobe: false };
+    const porte = ["até 20 mil", "20 a 50 mil", "50 a 100 mil", "mais de 100 mil"];
+    const chave = (d, c) => c === "porte_2003" ? porte.indexOf(d[c]) : d[c];
+    const comparar = (a, b) => {
+      const x = chave(a, ordem.campo), y = chave(b, ordem.campo);
+      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;  // sem valor vai para o fim
+      const r = typeof x === "string" ? x.localeCompare(y, "pt-BR") : x - y;
+      return ordem.sobe ? r : -r;
+    };
+    const desenhar = () => {
+      const termo = el("busca").value.trim().toLocaleLowerCase("pt-BR");
+      const linhas = V.municipios.filter(d => d.municipio.toLocaleLowerCase("pt-BR").includes(termo)).sort(comparar);
+      const seta = c => c.campo === ordem.campo ? (ordem.sobe ? " ▲" : " ▼") : "";
+      el("tab-municipios").innerHTML =
+        "<thead><tr>" + colunas.map(c => `<th><button type="button" data-campo="${c.campo}"` +
+          ` aria-sort="${c.campo === ordem.campo ? (ordem.sobe ? "ascending" : "descending") : "none"}">` +
+          `${c.rotulo}${seta(c)}</button></th>`).join("") + "</tr></thead><tbody>" +
+        linhas.map(d => "<tr>" + colunas.map(c => `<td${c.foco ? ' class="foco"' : ""}>${c.fmt(d)}</td>`).join("") + "</tr>").join("") +
+        "</tbody>";
+      for (const b of el("tab-municipios").querySelectorAll("th button")) b.onclick = () => {
+        const c = b.dataset.campo;
+        if (c === ordem.campo) ordem.sobe = !ordem.sobe;
+        else { ordem.campo = c; ordem.sobe = c === "municipio" || c === "porte_2003"; }
+        desenhar();
+      };
+    };
+    el("busca").oninput = desenhar;
+    desenhar();
+  },
+
+  anos() {
+    el("t-anos").textContent = V.titulos.anos;
+    el("tab-anos").innerHTML = `<thead><tr><th>Ano</th><th>Registros</th><th>Mães 30+</th><th>Mães 35+</th>` +
+      `<th>Mães com menos de 20</th><th>Idade ignorada</th></tr></thead><tbody>` +
+      [...V.serie].reverse().map(d => `<tr><td>${d.ano}</td><td>${br(d.registros)}</td><td>${pct(d.participacao_30_mais)}</td>` +
+        `<td>${pct(d.participacao_35_mais)}</td><td>${pct(d.participacao_menos_20)}</td><td>${pct(d.participacao_idade_ignorada)}</td></tr>`).join("") +
+      "</tbody>";
+  },
+};
+
+function mostrar() {
+  const id = DESENHO[location.hash.slice(1)] ? location.hash.slice(1) : "geral";
+  // A seção se chama aba-<nome>, e não <nome>: com o mesmo id do link, o navegador rolaria até ela
+  for (const s of document.querySelectorAll(".aba")) s.hidden = s.id !== `aba-${id}`;
+  for (const a of document.querySelectorAll("nav a")) {
+    if (a.hash === `#${id}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+  DESENHO[id]();
+}
+addEventListener("hashchange", mostrar);
+addEventListener("resize", mostrar);
+mostrar();
+</script>
+</body>
+</html>
